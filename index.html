@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quick Sequence - 記憶と集中</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Noto+Sans+JP:wght@400;700&display=swap');
+        
+        body {
+            font-family: 'Noto Sans JP', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .digital-font {
+            font-family: 'Orbitron', sans-serif;
+        }
+
+        .number-btn {
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            user-select: none;
+        }
+
+        .number-btn:active {
+            transform: scale(0.9);
+        }
+
+        .game-card {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .shake {
+            animation: shake 0.5s linear;
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-10px); }
+            50% { transform: translateX(10px); }
+            75% { transform: translateX(-10px); }
+        }
+
+        .flash-red {
+            animation: flash 0.3s ease-out;
+        }
+
+        @keyframes flash {
+            0% { background-color: rgba(239, 68, 68, 0.5); }
+            100% { background-color: transparent; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container" class="w-full max-w-md p-6">
+        <!-- ステータスバー -->
+        <div class="flex justify-between items-center mb-6 game-card p-4 rounded-xl shadow-2xl">
+            <div class="text-left">
+                <p class="text-xs text-slate-400 uppercase tracking-widest">Level</p>
+                <p id="level-display" class="text-2xl font-bold digital-font text-cyan-400">1</p>
+            </div>
+            <div class="text-center">
+                <p class="text-xs text-slate-400 uppercase tracking-widest">Time</p>
+                <div class="w-24 bg-slate-700 h-2 rounded-full mt-1 overflow-hidden">
+                    <div id="timer-bar" class="bg-cyan-500 h-full w-full transition-all duration-100 ease-linear"></div>
+                </div>
+            </div>
+            <div class="text-right">
+                <p class="text-xs text-slate-400 uppercase tracking-widest">Life</p>
+                <div id="life-container" class="flex gap-1 mt-1 justify-end">
+                    <!-- ライフアイコンがJSで生成される -->
+                </div>
+            </div>
+        </div>
+
+        <!-- メインエリア -->
+        <div id="game-board" class="relative w-full aspect-square game-card rounded-2xl overflow-hidden shadow-inner flex items-center justify-center">
+            <div id="start-screen" class="text-center z-10">
+                <h1 class="text-3xl font-bold mb-4 bg-clip-text text-transparent bg-gradient-to-r from-cyan-400 to-blue-500">QUICK SEQUENCE</h1>
+                <p class="text-sm text-slate-300 mb-6 px-8">数字を小さい順にタップしてください。<br>成功するたびに難易度が上がります。</p>
+                <button onclick="startGame()" class="bg-cyan-600 hover:bg-cyan-500 text-white font-bold py-3 px-8 rounded-full shadow-lg transition-all transform hover:scale-105 active:scale-95">
+                    ゲーム開始
+                </button>
+            </div>
+            <div id="numbers-layer" class="absolute inset-0 hidden"></div>
+        </div>
+
+        <!-- メッセージ -->
+        <div class="mt-4 text-center">
+            <p id="message" class="text-slate-400 italic text-sm">準備はいいですか？</p>
+        </div>
+    </div>
+
+    <!-- ゲームオーバー/クリアモーダル -->
+    <div id="modal" class="fixed inset-0 bg-black/80 flex items-center justify-center hidden z-50">
+        <div class="bg-slate-800 p-8 rounded-3xl border border-slate-700 text-center max-w-xs w-full mx-4">
+            <h2 id="modal-title" class="text-3xl font-bold mb-2 text-white">GAME OVER</h2>
+            <p id="modal-score" class="text-slate-400 mb-6 text-lg">到達レベル: 1</p>
+            <button onclick="restartGame()" class="w-full bg-cyan-600 hover:bg-cyan-500 text-white font-bold py-3 px-6 rounded-xl transition-all">
+                もう一度挑戦
+            </button>
+        </div>
+    </div>
+
+    <script>
+        let level = 1;
+        let lives = 3;
+        let numbers = [];
+        let nextNumber = 0;
+        let timer = null;
+        let timeLeft = 100;
+        let isGameActive = false;
+
+        const board = document.getElementById('game-board');
+        const numbersLayer = document.getElementById('numbers-layer');
+        const startScreen = document.getElementById('start-screen');
+        const levelDisplay = document.getElementById('level-display');
+        const lifeContainer = document.getElementById('life-container');
+        const timerBar = document.getElementById('timer-bar');
+        const messageDisplay = document.getElementById('message');
+        const modal = document.getElementById('modal');
+
+        function updateLives() {
+            lifeContainer.innerHTML = '';
+            for (let i = 0; i < 3; i++) {
+                const heart = document.createElement('div');
+                heart.className = `w-4 h-4 rounded-full ${i < lives ? 'bg-rose-500' : 'bg-slate-700 shadow-inner'}`;
+                lifeContainer.appendChild(heart);
+            }
+        }
+
+        function startGame() {
+            level = 1;
+            lives = 3;
+            isGameActive = true;
+            startScreen.classList.add('hidden');
+            numbersLayer.classList.remove('hidden');
+            updateLives();
+            nextLevel();
+        }
+
+        function nextLevel() {
+            clearInterval(timer);
+            nextNumber = 1;
+            levelDisplay.textContent = level;
+            messageDisplay.textContent = "小さい順にタップ！";
+            messageDisplay.classList.remove('text-rose-400');
+            
+            // 難易度設計: レベルが上がるごとに数字が増える（最大12個）
+            const count = Math.min(3 + Math.floor(level / 2), 12);
+            // 制限時間: レベルが上がるごとに短くなる
+            timeLeft = Math.max(100 - (level * 2), 40);
+            updateTimerBar();
+
+            generateNumbers(count);
+            startTimer();
+        }
+
+        function generateNumbers(count) {
+            numbersLayer.innerHTML = '';
+            const nums = Array.from({length: count}, (_, i) => i + 1);
+            // シャッフル
+            for (let i = nums.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [nums[i], nums[j]] = [nums[j], nums[i]];
+            }
+
+            nums.forEach(n => {
+                const btn = document.createElement('button');
+                btn.textContent = n;
+                btn.className = 'number-btn absolute w-14 h-14 bg-slate-700 hover:bg-slate-600 border-2 border-cyan-500/30 text-white font-bold rounded-2xl shadow-xl flex items-center justify-center text-xl digital-font';
+                
+                // 重ならないように配置
+                let x, y, overlap;
+                do {
+                    overlap = false;
+                    x = Math.random() * (board.clientWidth - 70);
+                    y = Math.random() * (board.clientHeight - 70);
+                    
+                    // 簡易的な重なりチェック
+                    const existing = numbersLayer.querySelectorAll('.number-btn');
+                    existing.forEach(el => {
+                        const ex = parseFloat(el.style.left);
+                        const ey = parseFloat(el.style.top);
+                        if (Math.abs(x - ex) < 60 && Math.abs(y - ey) < 60) overlap = true;
+                    });
+                } while (overlap);
+
+                btn.style.left = x + 'px';
+                btn.style.top = y + 'px';
+                
+                btn.onclick = () => handleTap(n, btn);
+                numbersLayer.appendChild(btn);
+            });
+        }
+
+        function handleTap(n, btn) {
+            if (!isGameActive) return;
+
+            if (n === nextNumber) {
+                // 正解
+                btn.classList.add('opacity-0', 'scale-150');
+                btn.disabled = true;
+                nextNumber++;
+
+                if (nextNumber > numbersLayer.querySelectorAll('.number-btn').length) {
+                    // クリア
+                    level++;
+                    nextLevel();
+                }
+            } else {
+                // ミス
+                triggerMiss("間違えた！");
+            }
+        }
+
+        function triggerMiss(msg) {
+            lives--;
+            updateLives();
+            board.classList.add('shake', 'flash-red');
+            messageDisplay.textContent = msg;
+            messageDisplay.classList.add('text-rose-400');
+            
+            setTimeout(() => {
+                board.classList.remove('shake', 'flash-red');
+            }, 500);
+
+            if (lives <= 0) {
+                gameOver();
+            }
+        }
+
+        function startTimer() {
+            const initialTime = timeLeft;
+            timer = setInterval(() => {
+                timeLeft -= 0.5;
+                updateTimerBar();
+                if (timeLeft <= 0) {
+                    clearInterval(timer);
+                    triggerMiss("時間切れ！");
+                    if (lives > 0) nextLevel(); // 時間切れでもライフがあればリトライ
+                }
+            }, 50);
+        }
+
+        function updateTimerBar() {
+            timerBar.style.width = timeLeft + '%';
+            if (timeLeft < 30) {
+                timerBar.classList.replace('bg-cyan-500', 'bg-rose-500');
+            } else {
+                timerBar.classList.replace('bg-rose-500', 'bg-cyan-500');
+            }
+        }
+
+        function gameOver() {
+            isGameActive = false;
+            clearInterval(timer);
+            document.getElementById('modal-title').textContent = "GAME OVER";
+            document.getElementById('modal-score').textContent = `到達レベル: ${level}`;
+            modal.classList.remove('hidden');
+        }
+
+        function restartGame() {
+            modal.classList.add('hidden');
+            startGame();
+        }
+    </script>
+</body>
+</html>
